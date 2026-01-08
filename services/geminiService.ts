@@ -10,17 +10,16 @@ export const getFinancialInsights = async (expenses: Expense[]) => {
     amount: e.amount,
     currency: e.currency,
     date: e.date,
-    note: e.note
+    note: e.note,
+    source: e.source
   }));
 
-  const prompt = `Perform a deep audit of these expenses. Note that there may be multiple currencies.
+  const prompt = `Perform a deep audit of these expenses.
   Identify:
-  1. Hidden spending patterns.
+  1. Spending leakage per source (e.g., GPay vs PhonePe).
   2. Potential areas for 10-20% savings.
-  3. Observations on cross-currency spending if applicable.
   
-  Provide 3-4 highly professional and actionable bullet points.
-  
+  Provide 3-4 professional and actionable bullet points.
   Data: ${JSON.stringify(expenseData)}`;
 
   try {
@@ -28,15 +27,14 @@ export const getFinancialInsights = async (expenses: Expense[]) => {
       model: 'gemini-3-pro-preview',
       contents: prompt,
       config: {
-        systemInstruction: "You are a senior financial controller and personal wealth advisor. Your advice should be data-driven, strategic, and concise.",
+        systemInstruction: "You are a senior financial controller. Your advice should be data-driven and strategic.",
         thinkingConfig: { thinkingBudget: 4000 },
         temperature: 0.4,
       }
     });
-    return response.text || "No insights available at the moment.";
+    return response.text || "No insights available.";
   } catch (error) {
-    console.error("Gemini Error:", error);
-    return "Failed to fetch AI insights. Please try again later.";
+    return "Failed to fetch AI insights.";
   }
 };
 
@@ -45,17 +43,18 @@ export const parseSmartExpense = async (text: string) => {
 
   const response = await ai.models.generateContent({
     model: 'gemini-3-flash-preview',
-    contents: `Extract expense details from this text: "${text}". 
-    Return as JSON. Detect the currency (3-letter ISO code like USD, EUR, GBP, JPY, etc.). If not specified, default to USD.`,
+    contents: `Extract expense details from: "${text}". 
+    Identify if it's a UPI transaction. Return JSON.`,
     config: {
       responseMimeType: "application/json",
       responseSchema: {
         type: Type.OBJECT,
         properties: {
           amount: { type: Type.NUMBER },
-          currency: { type: Type.STRING, description: "3-letter ISO currency code" },
+          currency: { type: Type.STRING },
           category: { type: Type.STRING },
           note: { type: Type.STRING },
+          source: { type: Type.STRING, description: "e.g., GPay, PhonePe, or Cash" }
         },
         required: ["amount", "currency", "category", "note"]
       }
@@ -65,26 +64,51 @@ export const parseSmartExpense = async (text: string) => {
   return JSON.parse(response.text || "{}");
 };
 
-export const analyzeReceipt = async (base64Image: string) => {
+export const parseBulkUPI = async (text: string) => {
   const ai = new GoogleGenAI({ apiKey: process.env.API_KEY as string });
 
+  const response = await ai.models.generateContent({
+    model: 'gemini-3-flash-preview',
+    contents: `Identify and extract ALL transactions from these logs/SMS: "${text}".
+    Convert date to YYYY-MM-DD. Identify source app (GPay, PhonePe, Paytm, etc).
+    Categories: Food, Travel, Rent, Utilities, Entertainment, Health, Shopping, Other.`,
+    config: {
+      responseMimeType: "application/json",
+      responseSchema: {
+        type: Type.ARRAY,
+        items: {
+          type: Type.OBJECT,
+          properties: {
+            amount: { type: Type.NUMBER },
+            currency: { type: Type.STRING },
+            date: { type: Type.STRING },
+            category: { type: Type.STRING },
+            note: { type: Type.STRING },
+            source: { type: Type.STRING }
+          },
+          required: ["amount", "currency", "date", "category", "note", "source"]
+        }
+      }
+    }
+  });
+
+  try {
+    return JSON.parse(response.text || "[]");
+  } catch (e) {
+    return [];
+  }
+};
+
+export const analyzeReceipt = async (base64Image: string) => {
+  const ai = new GoogleGenAI({ apiKey: process.env.API_KEY as string });
   const base64Data = base64Image.split(',')[1];
 
   const response = await ai.models.generateContent({
     model: 'gemini-3-flash-preview',
     contents: {
       parts: [
-        {
-          inlineData: {
-            mimeType: 'image/jpeg',
-            data: base64Data,
-          },
-        },
-        {
-          text: `Extract the total amount, currency (ISO code), category, and a short note from this receipt image. 
-          Categories: Food, Travel, Rent, Utilities, Entertainment, Health, Shopping, Other.
-          Detect any currency (USD, EUR, GBP, etc.). Return ONLY JSON.`
-        },
+        { inlineData: { mimeType: 'image/jpeg', data: base64Data } },
+        { text: `Extract expense details. Default INR. Return JSON.` }
       ],
     },
     config: {
@@ -93,7 +117,7 @@ export const analyzeReceipt = async (base64Image: string) => {
         type: Type.OBJECT,
         properties: {
           amount: { type: Type.NUMBER },
-          currency: { type: Type.STRING, description: "3-letter ISO currency code" },
+          currency: { type: Type.STRING },
           category: { type: Type.STRING },
           note: { type: Type.STRING },
         },
@@ -105,40 +129,19 @@ export const analyzeReceipt = async (base64Image: string) => {
   return JSON.parse(response.text || "{}");
 };
 
-/**
- * Fetches real-time exchange rates using Google Search grounding.
- */
 export const getExchangeRates = async (baseCurrency: string, targetCurrencies: string[]) => {
   const uniqueTargets = targetCurrencies.filter(c => c !== baseCurrency && c !== '');
   if (uniqueTargets.length === 0) return {};
-  
   const ai = new GoogleGenAI({ apiKey: process.env.API_KEY as string });
-  
-  const prompt = `What are the current exchange rates from ${baseCurrency} to these currencies: ${uniqueTargets.join(', ')}? 
-  Provide the conversion factor where 1 ${baseCurrency} equals X target currency. 
-  Example: if 1 USD = 0.92 EUR, the value for EUR is 0.92. Return clean JSON.`;
-
+  const prompt = `Rates from ${baseCurrency} to: ${uniqueTargets.join(', ')}. JSON mapping.`;
   try {
     const response = await ai.models.generateContent({
-      model: 'gemini-3-pro-preview',
+      model: 'gemini-3-flash-preview',
       contents: prompt,
-      config: {
-        tools: [{ googleSearch: {} }],
-        responseMimeType: "application/json",
-        responseSchema: {
-          type: Type.OBJECT,
-          description: "Currency code to rate mapping",
-          properties: uniqueTargets.reduce((acc, curr) => {
-            acc[curr] = { type: Type.NUMBER, description: `Rate of 1 ${baseCurrency} to ${curr}` };
-            return acc;
-          }, {} as any)
-        }
-      }
+      config: { responseMimeType: "application/json" }
     });
-
     return JSON.parse(response.text || "{}");
   } catch (error) {
-    console.error("Exchange Rate Error:", error);
-    return uniqueTargets.reduce((acc, curr) => ({ ...acc, [curr]: 1 }), {});
+    return {};
   }
 };

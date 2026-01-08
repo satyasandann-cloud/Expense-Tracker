@@ -17,6 +17,7 @@ export interface Expense {
   amount: number;
   currency: string;
   note: string;
+  source?: string; // e.g., 'GPay', 'PhonePe', 'Manual', 'Manual CSV'
 }
 
 export interface SummaryData {
@@ -26,23 +27,13 @@ export interface SummaryData {
 }
 
 export const SUPPORTED_CURRENCIES = [
+  { code: 'INR', symbol: '₹', name: 'Indian Rupee' },
   { code: 'USD', symbol: '$', name: 'US Dollar' },
   { code: 'EUR', symbol: '€', name: 'Euro' },
   { code: 'GBP', symbol: '£', name: 'British Pound' },
   { code: 'JPY', symbol: '¥', name: 'Japanese Yen' },
-  { code: 'INR', symbol: '₹', name: 'Indian Rupee' },
   { code: 'CAD', symbol: 'C$', name: 'Canadian Dollar' },
   { code: 'AUD', symbol: 'A$', name: 'Australian Dollar' },
-  { code: 'CNY', symbol: '¥', name: 'Chinese Yuan' },
-  { code: 'BRL', symbol: 'R$', name: 'Brazilian Real' },
-  { code: 'CHF', symbol: 'Fr', name: 'Swiss Franc' },
-  { code: 'MXN', symbol: '$', name: 'Mexican Peso' },
-  { code: 'SGD', symbol: 'S$', name: 'Singapore Dollar' },
-  { code: 'HKD', symbol: 'HK$', name: 'Hong Kong Dollar' },
-  { code: 'AED', symbol: 'د.إ', name: 'UAE Dirham' },
-  { code: 'SAR', symbol: '﷼', name: 'Saudi Riyal' },
-  { code: 'KRW', symbol: '₩', name: 'South Korean Won' },
-  { code: 'TRY', symbol: '₺', name: 'Turkish Lira' },
 ];
 
 export const getSymbol = (code: string) => 
