@@ -1,0 +1,7 @@
+{
+  "name": "Smart Expense Tracker AI",
+  "description": "A sophisticated financial management application with AI-powered insights, visualization, and intelligent expense categorization.",
+  "requestFramePermissions": [
+    "camera"
+  ]
+}
